@@ -121,25 +121,32 @@ namespace AgGateway.ADAPT.StandardPlugin
                 else if (workingData is NumericWorkingData nwd &&
                         typeMappings.Any(m => m.Source == nwd.Representation.Code))
                 {
-                    if (typeMappings.First(m => m.Source == nwd.Representation.Code).IsMultiProductCapable)
+                    var mapping = typeMappings.First(m => m.Source == nwd.Representation.Code);
+                    if (mapping.IsMultiProductCapable)
                     {
                         foreach (var productId in FactoredDefinitionsBySourceCodeByProduct.Keys)
                         {
-                            if (!FactoredDefinitionsBySourceCodeByProduct[productId].ContainsKey(nwd.Representation.Code))
-                            {
-                                FactoredDefinitionsBySourceCodeByProduct[productId].Add(nwd.Representation.Code, new FactoredWorkingData(nwd, ancestorConfig.WidthM(), WidthM, typeMappings.First(m => m.Source == nwd.Representation.Code)));
-                            }
+                            AddAncestorWorkingData(FactoredDefinitionsBySourceCodeByProduct[productId], nwd, ancestorConfig, mapping);
                         }
                     }
                     else
                     {
-                        if (!FactoredDefinitionsBySourceCodeByProduct[string.Empty].ContainsKey(nwd.Representation.Code))
-                        {
-                            FactoredDefinitionsBySourceCodeByProduct[string.Empty].Add(nwd.Representation.Code, new FactoredWorkingData(nwd, ancestorConfig.WidthM(), WidthM, typeMappings.First(m => m.Source == nwd.Representation.Code)));
-                        }
+                        AddAncestorWorkingData(FactoredDefinitionsBySourceCodeByProduct[string.Empty], nwd, ancestorConfig, mapping);
                     }
                 }
             }
+        }
+
+        private void AddAncestorWorkingData(Dictionary<string, FactoredWorkingData> definitions, NumericWorkingData workingData, DeviceElementConfiguration ancestorConfig, TypeMapping mapping)
+        {
+            if (definitions.TryGetValue(workingData.Representation.Code, out var existing) &&
+                (existing.WorkingData.CanConvertInto(mapping.TargetUnitOfMeasureCode) ||
+                 !workingData.CanConvertInto(mapping.TargetUnitOfMeasureCode)))
+            {
+                return;
+            }
+
+            definitions[workingData.Representation.Code] = new FactoredWorkingData(workingData, ancestorConfig.WidthM(), WidthM, mapping);
         }
 
         public bool IsEngaged(SpatialRecord record)
