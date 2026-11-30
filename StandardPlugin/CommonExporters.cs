@@ -45,6 +45,12 @@ namespace AgGateway.ADAPT.StandardPlugin
                     var standardTypesFile = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "adapt-data-type-definitions.json");
                     string typesJson = File.ReadAllText(standardTypesFile);
                     _cachedStandardDataTypes = JsonConvert.DeserializeObject<DataTypeDefinitions.DataTypeDefinitions>(typesJson);
+                    foreach (var mapping in _cachedTypeMappings)
+                    {
+                        mapping.TargetUnitOfMeasureCode = _cachedStandardDataTypes.Definitions
+                            .First(definition => definition.DefinitionCode == mapping.Target)
+                            .NumericDataTypeDefinitionAttributes.UnitOfMeasureCode;
+                    }
                 }
             }
 
