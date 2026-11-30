@@ -8,6 +8,9 @@ public class TypeMapping
     [JsonProperty("target")]
     public string Target { get; set; }
 
+    [JsonIgnore]
+    internal string TargetUnitOfMeasureCode { get; set; }
+
    [JsonProperty("factor")]    
     public bool ShouldFactor { get; set; }
 

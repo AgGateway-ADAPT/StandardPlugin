@@ -500,6 +500,99 @@ namespace StandardPluginTests
             AssertPolygonOrientation(geometries[1], expectedBearingDeg: 90d, expectedLengthM: 1d);
         }
 
+        [TestCase("thndSeeds1sec-1", "count1[m2]-1", false, 75000d)]
+        [TestCase("thndSeeds1sec-1", "count1[m2]-1", true, 75000d)]
+        [TestCase("count1[m2]-1", "count1[m2]-1", false, 20000d)]
+        [TestCase("count1[m2]-1", "thndSeeds1sec-1", false, 20000d)]
+        [TestCase("thndSeeds1sec-1", "thndSeeds1sec-1", false, null)]
+        public void ActualSeedRateSelectionRespectsTargetUnits(string rowUnit, string ancestorUnit, bool hasProductIndex, double? expectedRate)
+        {
+            var model = WorkRecordTestData.CreateStraightPassApplicationDataModel(recordCount: 3);
+            var operation = model.Documents.LoggedData.First().OperationData.First();
+            operation.OperationType = OperationTypeEnum.SowingAndPlanting;
+            var rowRate = WorkRecordTestData.CreateNumericWorkingData("vrSeedRateSeedsActual", rowUnit);
+            var ancestorRate = WorkRecordTestData.CreateNumericWorkingData("vrSeedRateSeedsActual", ancestorUnit);
+            var targetRate = WorkRecordTestData.CreateNumericWorkingData("vrSeedRateSeedsTarget", "count1[m2]-1");
+            var productIndex = WorkRecordTestData.CreateNumericWorkingData("vrProductIndex", "count");
+            operation.GetDeviceElementUses(2).Single().GetWorkingDatas = () => new WorkingData[] { rowRate, targetRate };
+            operation.GetDeviceElementUses(1).Single().GetWorkingDatas = () => hasProductIndex
+                ? new WorkingData[] { ancestorRate, productIndex }
+                : new WorkingData[] { ancestorRate };
+            var records = operation.GetSpatialRecords().Select(record => new SpatialRecord
+            {
+                Timestamp = record.Timestamp,
+                Geometry = record.Geometry
+            }).ToList();
+            for (int index = 0; index < records.Count; index++)
+            {
+                records[index].SetMeterValue(rowRate, new NumericRepresentationValue
+                {
+                    Representation = new NumericRepresentation { Code = rowRate.Representation.Code },
+                    Value = new NumericValue(rowRate.UnitOfMeasure, 2d)
+                });
+                if (index != 1)
+                {
+                    records[index].SetMeterValue(ancestorRate, new NumericRepresentationValue
+                    {
+                        Representation = new NumericRepresentation { Code = ancestorRate.Representation.Code },
+                        Value = new NumericValue(ancestorRate.UnitOfMeasure, 7.5d)
+                    });
+                }
+                records[index].SetMeterValue(targetRate, new NumericRepresentationValue
+                {
+                    Representation = new NumericRepresentation { Code = targetRate.Representation.Code },
+                    Value = new NumericValue(targetRate.UnitOfMeasure, 8.5d)
+                });
+                records[index].SetMeterValue(productIndex, new NumericRepresentationValue
+                {
+                    Representation = new NumericRepresentation { Code = productIndex.Representation.Code },
+                    Value = new NumericValue(productIndex.UnitOfMeasure, operation.ProductIds.Single())
+                });
+            }
+            operation.GetSpatialRecords = () => records;
+            var folder = CreateCleanFolder("workrecord-seed-rate-" + TestContext.CurrentContext.Test.ID);
+            var properties = new Properties();
+            properties.SetProperty("SourceGeometryPosition", SourceGeometryPosition.ImplementReferencePoint.ToString());
+            properties.SetProperty("SourceDeviceDefinition", SourceDeviceDefinition.Machine0Implement1Section2.ToString());
+            var plugin = new Plugin();
+            plugin.Export(model, folder, properties);
+            using (var document = JsonDocument.Parse(ReadAdaptJson(folder)))
+            {
+                var variables = document.RootElement.GetProperty("documents").GetProperty("workRecords")[0]
+                    .GetProperty("operations")[0].GetProperty("variables").EnumerateArray().ToList();
+                var actual = variables.Where(variable => variable.GetProperty("definitionCode").GetString() == "AppliedCountPerAreaActual").ToList();
+                if (!expectedRate.HasValue)
+                {
+                    Assert.That(actual, Is.Empty);
+                    Assert.That(plugin.Errors.Any(error => error.Description.Contains("Omitting vrSeedRateSeedsActual")), Is.True);
+                    return;
+                }
+
+                Assert.That(actual, Has.Count.EqualTo(1));
+                Assert.That(plugin.Errors.Any(error => error.Description.Contains("Omitting vrSeedRateSeedsActual")), Is.False);
+                string columnName = actual[0].GetProperty("geoParquetColumnName").GetString();
+                using (var reader = new ParquetFileReader(Directory.GetFiles(folder, "*.parquet").Single()))
+                using (var rowGroup = reader.RowGroup(0))
+                {
+                    int columnIndex = Enumerable.Range(0, reader.FileMetaData.NumColumns)
+                        .Single(index => reader.FileMetaData.Schema.Column(index).Name == columnName);
+                    using (var column = rowGroup.Column(columnIndex))
+                    {
+                        var values = column.LogicalReader<double?>().ReadAll(checked((int)rowGroup.MetaData.NumRows));
+                        Assert.That(values[0], Is.EqualTo(expectedRate.Value).Within(1e-6));
+                        if (expectedRate.Value == 75000d)
+                        {
+                            Assert.That(values[1], Is.Null);
+                        }
+                        else
+                        {
+                            Assert.That(values[1], Is.EqualTo(expectedRate.Value).Within(1e-6));
+                        }
+                    }
+                }
+            }
+        }
+
         private static List<byte[]> ExportFirstOperationGeometries(ApplicationDataModel adm, string folderName)
         {
             var properties = new Properties();

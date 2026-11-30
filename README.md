@@ -153,6 +153,8 @@ Most of the Device/Equipment model is omitted from the ADAPT Standard.  The ADAP
 | `SpatialRecord.GetMeterValue(WorkingData)` | Individual GeoParquet feature attribute value mapped via `Variable.geoParquetColumnName` | 
 | `Load` | `Operation.harvestLoadIdentifier` + `Operation.summaryValues` |
 
+When the same working-data representation is reported at multiple device levels, a more specific definition takes precedence only if its units can convert to the mapped Standard unit. An incompatible definition does not suppress a compatible ancestor. If no compatible definition is available, the variable is omitted with a diagnostic.
+
 ## Omitted Mappings
 With decade of production usage behind us, we can look at some of the ADAPT Framework model as well-intentioned theory that never saw usage.   Some of this model has not yet or will not be added to the ADAPT Standard.   
 
